@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>股票/基金数据看板</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d1117;color:#c9d1d9;font-family:'Microsoft YaHei','PingFang SC',sans-serif;min-height:100vh}
+.header{background:#161b22;border-bottom:1px solid #30363d;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.header h1{font-size:20px;color:#58a6ff;font-weight:600}
+.header .time{color:#8b949e;font-size:13px}
+.header .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{padding:6px 14px;border:1px solid #30363d;border-radius:6px;background:#21262d;color:#c9d1d9;cursor:pointer;font-size:13px;transition:all .2s;white-space:nowrap}
+.btn:hover{background:#30363d;border-color:#58a6ff}
+.btn.primary{background:#238636;border-color:#238636;color:#fff}
+.btn.primary:hover{background:#2ea043}
+.btn.danger{background:#da3633;border-color:#da3633;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 24px}
+@media(max-width:1200px){.grid{grid-template-columns:1fr}}
+.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px}
+.card h2{font-size:15px;color:#58a6ff;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #21262d}
+.indices{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;padding:16px 24px 0}
+@media(max-width:768px){.indices{grid-template-columns:repeat(2,1fr)}}
+.idx-card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px;text-align:center}
+.idx-card .name{font-size:12px;color:#8b949e;margin-bottom:6px}
+.idx-card .price{font-size:22px;font-weight:700}
+.idx-card .change{font-size:14px;margin-top:4px;font-weight:600}
+.up{color:#3fb950}.down{color:#f85149}.flat{color:#8b949e}
+.watchlist-header{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.watchlist-header input{flex:1;min-width:200px;padding:8px 12px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px;outline:none}
+.watchlist-header input:focus{border-color:#58a6ff}
+.watchlist-header input::placeholder{color:#484f58}
+.stock-table{width:100%;border-collapse:collapse;font-size:13px}
+.stock-table th{text-align:left;padding:8px 10px;color:#8b949e;font-weight:500;border-bottom:1px solid #21262d;font-size:12px;position:sticky;top:0;background:#161b22}
+.stock-table td{padding:8px 10px;border-bottom:1px solid #21262d}
+.stock-table tr:hover{background:#1c2128}
+.stock-table .code{color:#8b949e;font-size:12px}
+.stock-table .del-btn{cursor:pointer;color:#f85149;font-size:16px;opacity:.6;transition:opacity .2s}
+.stock-table .del-btn:hover{opacity:1}
+.flow-chart{height:380px;position:relative}
+.flow-chart canvas{width:100%!important;height:100%!important}
+.refresh-indicator{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;margin-right:6px;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.tip{font-size:12px;color:#8b949e;margin-top:8px;text-align:right}
+.empty-state{text-align:center;padding:40px;color:#484f58}
+.section-tabs{display:flex;gap:4px;margin-bottom:16px}
+.tab{padding:6px 16px;border-radius:6px 6px 0 0;cursor:pointer;font-size:13px;color:#8b949e;background:transparent;border:1px solid transparent;transition:all .2s}
+.tab.active{color:#58a6ff;background:#0d1117;border-color:#30363d;border-bottom-color:#0d1117}
+.tab:hover:not(.active){color:#c9d1d9;background:#1c2128}
+.auto-refresh{display:flex;align-items:center;gap:6px;font-size:12px;color:#8b949e}
+.auto-refresh select{background:#0d1117;border:1px solid #30363d;color:#c9d1d9;padding:2px 8px;border-radius:4px;font-size:12px}
+.fund-card{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+@media(max-width:768px){.fund-card{grid-template-columns:repeat(2,1fr)}}
+.fund-item{background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px 12px;text-align:center}
+.fund-item .label{font-size:11px;color:#8b949e;margin-bottom:4px}
+.fund-item .val{font-size:18px;font-weight:700}
+.fund-item .sub{font-size:11px;margin-top:2px}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;margin-left:6px;font-weight:600}
+.badge.live{background:#238636;color:#fff}
+.badge.offline{background:#d29922;color:#000}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>📊 股票/基金数据看板 <span class="badge" id="statusBadge" style="font-size:11px">加载中</span></h1>
+    <div style="font-size:12px;color:#484f58;margin-top:2px" id="sourceNote">正在连接行情服务器...</div>
+  </div>
+  <div class="controls">
+    <div class="auto-refresh">
+      <span class="refresh-indicator" id="refreshDot"></span>
+      <select id="refreshInterval" onchange="setRefresh(this.value)">
+        <option value="0">手动刷新</option>
+        <option value="5" selected>5 秒</option>
+        <option value="10">10 秒</option>
+        <option value="30">30 秒</option>
+        <option value="60">60 秒</option>
+      </select>
+    </div>
+    <span class="time" id="clock">--</span>
+    <button class="btn primary" onclick="refreshAll()">🔄 刷新</button>
+  </div>
+</div>
+
+<div class="indices">
+  <div class="idx-card"><div class="name">上证指数</div><div class="price" id="idx_sh">--</div><div class="change" id="idx_sh_chg">--</div></div>
+  <div class="idx-card"><div class="name">深证成指</div><div class="price" id="idx_sz">--</div><div class="change" id="idx_sz_chg">--</div></div>
+  <div class="idx-card"><div class="name">创业板指</div><div class="price" id="idx_cy">--</div><div class="change" id="idx_cy_chg">--</div></div>
+  <div class="idx-card"><div class="name">科创50</div><div class="price" id="idx_kc">--</div><div class="change" id="idx_kc_chg">--</div></div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>⭐ 自选监控</h2>
+    <div class="watchlist-header">
+      <input type="text" id="stockInput" placeholder="输入代码，如 sh600519 或直接 600519" onkeydown="if(event.key==='Enter')addStock()">
+      <button class="btn" onclick="addStock()">+ 添加</button>
+      <button class="btn" onclick="addCommonStocks()">📋 热门</button>
+      <button class="btn danger" onclick="clearAll()" style="font-size:11px">清空</button>
+    </div>
+    <div id="watchlistContainer"><div class="empty-state"><div>加载中...</div></div></div>
+    <div class="tip" id="watchlistCount"></div>
+  </div>
+
+  <div class="card">
+    <div class="section-tabs">
+      <div class="tab active" onclick="switchFlowTab('industry',this)">行业资金流向</div>
+      <div class="tab" onclick="switchFlowTab('concept',this)">概念板块</div>
+    </div>
+    <div class="flow-chart"><canvas id="flowChart"></canvas></div>
+    <div class="tip" id="flowUpdateTime">数据更新中...</div>
+  </div>
+</div>
+
+<div style="padding:0 24px 16px">
+  <div class="card">
+    <h2>💰 主力资金净流入 TOP 6</h2>
+    <div class="fund-card" id="fundFlowCards">
+      <div class="fund-item"><div class="label">加载中...</div><div class="val">--</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let watchlist = JSON.parse(localStorage.getItem('stockWatchlist') || '[]');
+let flowChart = null;
+let refreshTimer = null;
+let currentFlowTab = 'industry';
+let onlineMode = false;
+let jsonpId = 0;
+
+const SAMPLE = {
+  sh600519: {name:'贵州茅台',price:1542.80,prev:1535.00,open:1538.00,high:1550.00,low:1530.00,amount:5.2e9},
+  sz000858: {name:'五 粮 液',price:128.50,prev:127.00,open:127.20,high:129.10,low:126.80,amount:2.1e9},
+  sh601991: {name:'大唐发电',price:7.37,prev:6.70,open:6.95,high:7.50,low:6.85,amount:8.5e8},
+  sz300750: {name:'宁德时代',price:215.30,prev:212.00,open:213.50,high:217.00,low:211.80,amount:3.8e9},
+  sh688981: {name:'中芯国际',price:88.60,prev:86.50,open:87.00,high:89.20,low:86.50,amount:1.5e9},
+};
+const SAMPLE_IDX = {
+  sh:{name:'上证指数',price:4242.57,prev:4214.30},
+  sz:{name:'深证成指',price:16089.75,prev:15824.92},
+  cy:{name:'创业板指',price:4038.33,prev:3934.80},
+  kc:{name:'科创50',price:1770.15,prev:1723.80},
+};
+const FLOW = [
+  {f14:'算力',f62:22175000000,f3:2.23},{f14:'通信',f62:9301000000,f3:2.13},{f14:'芯片',f62:6224000000,f3:2.11},
+  {f14:'智能电网',f62:5739000000,f3:2.23},{f14:'电力',f62:4376000000,f3:1.80},{f14:'电源',f62:3120000000,f3:3.36},
+  {f14:'光伏设备',f62:2890000000,f3:1.95},{f14:'风电',f62:2150000000,f3:2.08},{f14:'新能源',f62:1870000000,f3:1.52},
+  {f14:'储能',f62:1560000000,f3:1.88},
+];
+
+function jsonpLoad(url, to) {
+  return new Promise((res,rej)=>{
+    const id='jp'+(++jsonpId), s=document.createElement('script');
+    s.src=url+(url.includes('?')?'&':'?')+'_='+Date.now(); s.id=id;
+    const t=setTimeout(()=>{try{s.remove()}catch(e){};rej(new Error('to'))},to||5000);
+    s.onload=()=>{clearTimeout(t);res()};
+    s.onerror=()=>{clearTimeout(t);try{s.remove()}catch(e){};rej(new Error('err'))};
+    document.head.appendChild(s);
+  });
+}
+
+function parseTx(raw) {
+  if(!raw||typeof raw!=='string')return null;
+  const m=raw.match(/^"?(.+?)"?$/); if(!m)return null;
+  const p=m[1].split('~'); if(p.length<10)return null;
+  try{
+    return {
+      name:p[1], price:parseFloat(p[3]), prev:parseFloat(p[4]),
+      open:parseFloat(p[5]), high:parseFloat(p[33])||parseFloat(p[6]),
+      low:parseFloat(p[34])||parseFloat(p[7]), amount:parseFloat(p[36])||parseFloat(p[37])||0
+    };
+  }catch(e){return null}
+}
+
+async function tryTx(codes) {
+  const txCodes=codes.map(c=>c.replace('sh','sh').replace('sz','sz')).join(',');
+  await jsonpLoad('https://qt.gtimg.cn/q='+txCodes,4000);
+  const r={};
+  for(const c of codes){
+    const raw=window['v_'+c];
+    if(raw){const p=parseTx(raw);if(p)r[c]=p;}
+  }
+  return r;
+}
+
+async function trySina(codes) {
+  await jsonpLoad('https://hq.sinajs.cn/list='+codes.join(','),4000);
+  const r={};
+  for(const c of codes){
+    const raw=window['hq_str_'+c];
+    if(!raw)continue;
+    const p=raw.split(',');
+    r[c]={name:p[0],open:parseFloat(p[1]),prev:parseFloat(p[2]),price:parseFloat(p[3]),
+           high:parseFloat(p[4]),low:parseFloat(p[5]),amount:parseFloat(p[9])||0};
+  }
+  return r;
+}
+
+async function loadPrices(codes) {
+  try{const r=await tryTx(codes);if(Object.keys(r).length>0){setOnline(true);return r}}catch(e){}
+  try{const r=await trySina(codes);if(Object.keys(r).length>0){setOnline(true);return r}}catch(e){}
+  setOnline(false);return null;
+}
+
+function setOnline(v){
+  onlineMode=v;
+  const b=document.getElementById('statusBadge');
+  b.textContent=v?'LIVE':'离线';
+  b.className=v?'badge live':'badge offline';
+  document.getElementById('sourceNote').textContent=v?'数据来源：腾讯/新浪财经 | 实时':'离线模式 - 显示样本数据 | 点刷新重试连接';
+}
+
+function init(){
+  if(watchlist.length===0){watchlist=['sh600519','sz000858','sh601991','sz300750','sh688981'];saveWatchlist()}
+  renderWatchlist();
+  updateClock();setInterval(updateClock,1000);
+  refreshAll();setRefresh(5);
+}
+function updateClock(){document.getElementById('clock').textContent=new Date().toLocaleString('zh-CN',{hour12:false})}
+function setRefresh(s){if(refreshTimer)clearInterval(refreshTimer);document.getElementById('refreshInterval').value=s;if(s>0)refreshTimer=setInterval(refreshAll,s*1000)}
+
+async function fetchIndices(){
+  const codes=['sh000001','sz399001','sz399006','sh000688'];
+  const data=await loadPrices(codes);
+  if(!data){for(const[k,v]of Object.entries(SAMPLE_IDX))renderIdx(k,v.name,v.price,v.prev);return}
+  const m={sh:'sh000001',sz:'sz399001',cy:'sz399006',kc:'sh000688'};
+  for(const[k,c]of Object.entries(m)){const d=data[c];if(d)renderIdx(k,d.name,d.price,d.prev)}
+}
+function renderIdx(k,n,price,prev){
+  const ch=price-prev,pct=prev?((ch/prev)*100).toFixed(2):'--',cls=ch>0?'up':ch<0?'down':'flat',s=ch>=0?'+':'';
+  const card=document.getElementById('idx_'+k).parentElement;
+  card.querySelector('.name').textContent=n;
+  const pe=document.getElementById('idx_'+k);pe.textContent=price.toFixed(2);pe.className='price '+cls;
+  const ce=document.getElementById('idx_'+k+'_chg');ce.textContent=s+ch.toFixed(2)+' ('+s+pct+'%)';ce.className='change '+cls;
+}
+
+function saveWatchlist(){watchlist=[...new Set(watchlist.map(s=>s.toLowerCase()))];localStorage.setItem('stockWatchlist',JSON.stringify(watchlist))}
+function addStock(){
+  const inp=document.getElementById('stockInput');let c=inp.value.trim().toLowerCase();if(!c)return;
+  if(/^\d{6}\.(xshg|xshe)$/i.test(c))c=(/xshg/i.test(c)?'sh':'sz')+c.slice(0,6);
+  if(/^\d{6}$/.test(c))c=(c[0]==='6'||c[0]==='5'||c[0]==='9')?'sh'+c:'sz'+c;
+  if(!/^(sh|sz)\d{6}$/.test(c)){alert('格式错误，请输入 600519 或 sh600519');return}
+  if(watchlist.includes(c)){alert('已在自选中');inp.value='';inp.focus();return}
+  watchlist.push(c);saveWatchlist();
+  renderTable({});
+  document.getElementById('watchlistCount').textContent='共 '+watchlist.length+' 只 | 加载中...';
+  fetchWatchlistPrices();
+  inp.value='';inp.focus();
+}
+function addCommonStocks(){
+  ['sh600519','sz000858','sh601991','sz300750','sh688981','sz002008','sh600030','sz000001','sh601318'].forEach(c=>{if(!watchlist.includes(c))watchlist.push(c)});
+  saveWatchlist();renderWatchlist();fetchWatchlistPrices();
+}
+function removeStock(c){watchlist=watchlist.filter(s=>s!==c);saveWatchlist();if(watchlist.length===0){document.getElementById('watchlistContainer').innerHTML='<div class="empty-state"><div>📭 已清空</div></div>';document.getElementById('watchlistCount').textContent=''}else{fetchWatchlistPrices();renderWatchlist()}}
+function clearAll(){if(confirm('确定清空？')){watchlist=[];saveWatchlist();document.getElementById('watchlistContainer').innerHTML='<div class="empty-state"><div>📭 已清空</div></div>';document.getElementById('watchlistCount').textContent=''}}
+
+async function fetchWatchlistPrices(){
+  if(watchlist.length===0)return;
+  const data=await loadPrices(watchlist);
+  let prices={};
+  if(data&&Object.keys(data).length>0){prices=data}
+  else{for(const c of watchlist){if(SAMPLE[c])prices[c]=SAMPLE[c]}}
+  renderTable(prices);
+  document.getElementById('watchlistCount').textContent='共 '+Object.keys(prices).length+' 只 | '+(onlineMode?'更新于 '+new Date().toLocaleTimeString('zh-CN'):'离线样本数据');
+}
+function renderTable(prices){
+  const co=document.getElementById('watchlistContainer');
+  if(watchlist.length===0){co.innerHTML='<div class="empty-state"><div>📭 还没有自选股</div></div>';return}
+  let h='<table class="stock-table"><thead><tr><th>代码</th><th>名称</th><th>最新价</th><th>涨跌幅</th><th>今开</th><th>最高</th><th>最低</th><th>成交额(亿)</th><th></th></tr></thead><tbody>';
+  for(const c of watchlist){
+    const p=prices[c];
+    if(p){
+      const ch=p.price-p.prev,pct=p.prev?((ch/p.prev)*100).toFixed(2):'--',cls=ch>0?'up':ch<0?'down':'flat',s=ch>=0?'+':'';
+      h+='<tr><td class="code">'+c.toUpperCase()+'</td><td>'+p.name+'</td><td class="'+cls+'" style="font-weight:700">'+p.price.toFixed(2)+'</td><td class="'+cls+'">'+s+pct+'%</td><td>'+p.open.toFixed(2)+'</td><td class="up">'+p.high.toFixed(2)+'</td><td class="down">'+p.low.toFixed(2)+'</td><td>'+(p.amount/1e8).toFixed(1)+'</td><td><span class="del-btn" onclick="removeStock(\''+c+'\')" title="删除">×</span></td></tr>';
+    } else {
+      h+='<tr><td class="code">'+c.toUpperCase()+'</td><td style="color:#484f58">加载中...</td><td>--</td><td>--</td><td>--</td><td>--</td><td>--</td><td>--</td><td><span class="del-btn" onclick="removeStock(\''+c+'\')" title="删除">×</span></td></tr>';
+    }
+  }
+  h+='</tbody></table>';co.innerHTML=h;
+}
+function renderWatchlist(){
+  if(watchlist.length===0)document.getElementById('watchlistContainer').innerHTML='<div class="empty-state"><div>📭 还没有自选股</div><div style="margin-top:6px;font-size:12px">输入代码后按回车或点"添加"</div></div>';
+}
+
+async function fetchIndustryFlow(){
+  const fs=currentFlowTab==='industry'?'m:90+t2':'m:90+t3',cb='fcb'+(++jsonpId);
+  try{
+    await jsonpLoad('https://push2.eastmoney.com/api/qt/clist/get?cb='+cb+'&pn=1&pz=15&po=1&np=1&fields=f3,f12,f14,f62,f184,f66&fid=f62&fs='+fs+'&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2',4000);
+    const r=window[cb];if(r&&r.data&&r.data.diff){updateFlowChart(r.data.diff);updateFundCards(r.data.diff);document.getElementById('flowUpdateTime').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN')+' | 东方财富';return}
+  }catch(e){}
+  updateFlowChart(FLOW);updateFundCards(FLOW);
+  document.getElementById('flowUpdateTime').textContent='⚠ 实时接口不可用，显示参考数据';
+}
+function updateFlowChart(items){
+  const ctx=document.getElementById('flowChart').getContext('2d');
+  const labels=items.map(i=>i.f14),values=items.map(i=>(i.f62/1e8).toFixed(1)),pcts=items.map(i=>i.f3);
+  const colors=values.map(v=>v>50?'#3fb950':v>20?'#58a6ff':v>0?'#d29922':'#f85149');
+  if(flowChart)flowChart.destroy();
+  flowChart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{data:values,backgroundColor:colors,borderRadius:4,barThickness:22}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>'净流入:'+ctx.raw+'亿 | '+pcts[ctx.dataIndex]+'%'}}},scales:{x:{grid:{color:'#21262d'},ticks:{color:'#8b949e',callback:v=>v+'亿'}},y:{grid:{display:false},ticks:{color:'#c9d1d9',font:{size:13}}}}}});
+}
+function updateFundCards(items){document.getElementById('fundFlowCards').innerHTML=items.slice(0,6).map(i=>{const a=(i.f62/1e8).toFixed(1),c=i.f3>=0?'up':'down';return'<div class="fund-item"><div class="label">'+i.f14+'</div><div class="val '+c+'">'+a+'亿</div><div class="sub '+c+'">'+(i.f3>=0?'+':'')+i.f3+'%</div></div>'}).join('')}
+function switchFlowTab(tab,el){currentFlowTab=tab;document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');fetchIndustryFlow()}
+function refreshAll(){fetchIndices();if(watchlist.length>0)fetchWatchlistPrices();fetchIndustryFlow();const d=document.getElementById('refreshDot');d.style.background='#58a6ff';setTimeout(()=>d.style.background='#3fb950',400)}
+init();
+</script>
+</body>
+</html>
